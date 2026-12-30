@@ -199,16 +199,70 @@ def card_border(w, h, t, theme_name):
 
 
 # ---- 1 · Hero Card ----------------------------------------------------------
+def _faceted_stone_svg(rng, rid, radius, pal):
+    """Build a solid, chunky, multi-faceted 3D-lit vector asteroid stone (no flat paper cutouts)."""
+    import math
+    n = rng.randint(6, 8)
+    angles = sorted(i * (2 * math.pi / n) + rng.uniform(-0.18, 0.18) for i in range(n))
+    pts = []
+    for a in angles:
+        # Irregular but solid convex boulder proportions (never skinny paper scraps)
+        r = radius * rng.uniform(0.76, 1.08)
+        pts.append((r * math.cos(a), r * math.sin(a)))
+
+    def fmt(p_list):
+        return " ".join(f"{x:.1f},{y:.1f}" for x, y in p_list)
+
+    # Slight inner center offset away from top-left light source gives instant 3D ridge volume
+    cx_i = radius * rng.uniform(-0.12, 0.06)
+    cy_i = radius * rng.uniform(-0.14, 0.04)
+
+    # Select facets facing light (top-left ~ -135 deg) vs mid vs shadow (bottom-right ~ +45 deg)
+    facets = []
+    for i in range(n):
+        p1 = pts[i]
+        p2 = pts[(i + 1) % n]
+        mx, my = (p1[0] + p2[0]) / 2.0, (p1[1] + p2[1]) / 2.0
+        dot = (-0.72 * mx - 0.69 * my) / max(1.0, (mx * mx + my * my) ** 0.5)
+        if dot > 0.52:
+            col = pal["hi"]
+        elif dot > 0.05:
+            col = pal["lit"]
+        elif dot > -0.45:
+            col = pal["mid"]
+        else:
+            col = pal["dark"]
+        facets.append(f'<polygon points="{fmt([p1, p2, (cx_i, cy_i)])}" fill="{col}"/>')
+
+    # Crisp dark bevel rim on underside + tiny sculpted crater on larger hero boulders
+    crater = ""
+    if radius >= 7.5:
+        cr_x = radius * rng.uniform(-0.26, 0.14)
+        cr_y = radius * rng.uniform(-0.22, 0.18)
+        cr_r = radius * rng.uniform(0.18, 0.28)
+        crater = (
+            f'<circle cx="{cr_x:.1f}" cy="{cr_y:.1f}" r="{cr_r:.1f}" fill="{pal["dark"]}" opacity="0.72"/>'
+            f'<circle cx="{cr_x + cr_r * 0.24:.1f}" cy="{cr_y + cr_r * 0.24:.1f}" r="{cr_r * 0.72:.1f}" fill="{pal["mid"]}" opacity="0.45"/>'
+        )
+
+    # Subtle outer outline gives razor-sharp stone solidity against any dark/light background
+    return (
+        f'<g id="{rid}">'
+        f'<polygon points="{fmt(pts)}" fill="{pal["deep"]}" stroke="{pal["deep"]}" stroke-width="0.6" stroke-linejoin="round"/>'
+        f'{"".join(facets)}'
+        f'{crater}'
+        f'</g>'
+    )
+
+
 def planet_artwork(theme_name):
     import random
     t = THEMES[theme_name]
     sphere_path = os.path.join(ASSETS, f"sphere-{theme_name}.png")
-    dust_path = os.path.join(ASSETS, f"ring-dust-{theme_name}.png")
-    rocks_dir = os.path.join(ASSETS, "rocks")
-    if not (os.path.exists(sphere_path) and os.path.exists(dust_path) and os.path.isdir(rocks_dir)):
+    if not os.path.exists(sphere_path):
         return ""
 
-    # Original 440x284 planet frame mapped onto Hero card right half
+    # Original 440x284 planet frame mapped cleanly onto Hero card right half
     pw, ph = 394, 254
     px, py = 468, 92
     sc = pw / 440.0
@@ -220,71 +274,84 @@ def planet_artwork(theme_name):
     cy = py + CY_SRC * sc
 
     sphere_b64 = base64.b64encode(open(sphere_path, "rb").read()).decode()
-    dust_b64 = base64.b64encode(open(dust_path, "rb").read()).decode()
 
-    # Load all real extracted rock sprites ONCE into <defs> and instance via <use>
-    rock_defs = []
-    rock_meta = []
-    from PIL import Image as _PILImage
-    for idx in range(8):
-        rp = os.path.join(rocks_dir, f"rock-{idx}-{theme_name}.png")
-        if not os.path.exists(rp):
-            continue
-        with _PILImage.open(rp) as rim:
-            rw, rh = rim.size
-        rb64 = base64.b64encode(open(rp, "rb").read()).decode()
-        rid = f"rk_{idx}_{theme_name}"
-        rock_defs.append(
-            f'<image id="{rid}" href="data:image/png;base64,{rb64}" '
-            f'x="{-rw / 2:.1f}" y="{-rh / 2:.1f}" width="{rw}" height="{rh}"/>'
-        )
-        rock_meta.append((rid, rw, rh))
+    # Exact crater-sampled 3D stone palettes matching sphere-dark.png / sphere-light.png
+    if theme_name == "dark":
+        pal = {
+            "deep": "#0f171a",
+            "dark": "#243536",
+            "mid":  "#52726f",
+            "lit":  "#8ab6b0",
+            "hi":   "#c9faf9",
+        }
+        aura_col = "#36d7c4"
+        aura_op = "0.22"
+        belt_col = "#6ebcb4"
+        belt_op = "0.10"
+    else:
+        pal = {
+            "deep": "#122040",
+            "dark": "#21386b",
+            "mid":  "#3b5a9e",
+            "lit":  "#6585cc",
+            "hi":   "#a9c1f2",
+        }
+        aura_col = "#2f55ff"
+        aura_op = "0.09"
+        belt_col = "#2f55ff"
+        belt_op = "0.08"
 
-    # Deterministic orbit tracks & real tumbling rock placements (no fake dots, no dashed rings!)
     rng = random.Random(2027)
-    orbit_defs = []
-    back_rocks = []
-    front_rocks = []
+    # Build 10 distinct solid 3D faceted boulder geometries once inside <defs>
+    stone_defs = []
+    # Mix of heavy boulders, mid chunks, and crisp rocky pebbles
+    base_radii = [11.5, 10.2, 9.0, 7.8, 6.8, 5.8, 4.9, 4.2, 3.6, 3.0]
+    for k, rad in enumerate(base_radii):
+        stone_defs.append(_faceted_stone_svg(rng, f"st_{k}_{theme_name}", rad, pal))
 
-    # Create 30 real rock chunks across varied elliptical belts (Keplerian speed: inner faster)
-    # Path starts at (-rx, 0): 0..0.5 = TOP/BACK behind sphere, 0.5..1.0 = BOTTOM/FRONT across sphere
-    n_rocks = 30
-    for i in range(n_rocks):
+    orbit_defs = []
+    back_stones = []
+    front_stones = []
+
+    # 72 solid revolving stones forming a dense, unmistakably rocky 3D asteroid belt
+    # Path starts at (-rx, 0): [0, 0.5] = BACK/TOP behind sphere, [0.5, 1.0] = FRONT/BOTTOM across sphere
+    n_stones = 72
+    for i in range(n_stones):
         band = i % 3
         if band == 0:  # inner dense fast belt
-            rx = rng.uniform(106, 132)
+            rx = rng.uniform(98, 128)
             ry = rx * rng.uniform(0.30, 0.34)
-            dur = rng.uniform(14.0, 18.5)
-            scale = rng.uniform(0.28, 0.52)
-        elif band == 1:  # main mid belt with hero boulders
-            rx = rng.uniform(133, 166)
-            ry = rx * rng.uniform(0.30, 0.34)
-            dur = rng.uniform(20.0, 27.0)
-            scale = rng.uniform(0.36, 0.80)
-        else:  # outer slow scattered rocks
-            rx = rng.uniform(167, 194)
-            ry = rx * rng.uniform(0.29, 0.33)
-            dur = rng.uniform(28.0, 38.0)
-            scale = rng.uniform(0.26, 0.62)
+            dur = rng.uniform(12.5, 16.5)
+            st_idx = rng.choice([4, 5, 6, 7, 8, 9])
+            scale = rng.uniform(0.75, 1.08)
+        elif band == 1:  # main mid belt packed with hero boulders
+            rx = rng.uniform(128, 164)
+            ry = rx * rng.uniform(0.30, 0.35)
+            dur = rng.uniform(17.5, 24.5)
+            st_idx = rng.choice([0, 1, 2, 3, 4, 5, 6])
+            scale = rng.uniform(0.78, 1.15)
+        else:  # outer slower drifting boulders & chunks
+            rx = rng.uniform(164, 198)
+            ry = rx * rng.uniform(0.29, 0.34)
+            dur = rng.uniform(25.5, 36.0)
+            st_idx = rng.choice([1, 2, 3, 5, 6, 7, 8, 9])
+            scale = rng.uniform(0.65, 1.02)
 
-        pid = f"rp_{i}_{theme_name}"
+        pid = f"sp_{i}_{theme_name}"
         orbit_defs.append(
             f'<path id="{pid}" d="M {-rx:.1f},0 A {rx:.1f},{ry:.1f} 0 0,1 {rx:.1f},0 A {rx:.1f},{ry:.1f} 0 0,1 {-rx:.1f},0"/>'
         )
-        rid, _, _ = rock_meta[i % len(rock_meta)]
-        # Evenly spread phases around the full 360-degree belt on frame 0
-        phase = ((i / n_rocks) + rng.uniform(-0.015, 0.015)) % 1.0
+        sid = f"st_{st_idx}_{theme_name}"
+        phase = ((i / n_stones) + rng.uniform(-0.012, 0.012)) % 1.0
         begin = -phase * dur
-        spin_dur = rng.uniform(9.0, 22.0)
+        spin_dur = rng.uniform(8.0, 20.0)
         spin_dir = 360 if (i % 2 == 0) else -360
         spin_begin = -rng.uniform(0, spin_dur)
 
-        # Synchronized 3D occlusion swap: back visible on [0, 0.5), front visible on [0.5, 1.0)
-        def make_instance(is_front):
-            # Subtle depth fade: slightly dimmer behind the moon, full crisp brightness in front
-            vis_hi = "1" if is_front else "0.78"
+        def make_stone(is_front):
+            # Full crisp solidity in foreground, gentle depth dim behind the moon
+            vis_hi = "1" if is_front else "0.74"
             op_vals = f"0;0;{vis_hi};{vis_hi};0" if is_front else f"{vis_hi};{vis_hi};0;0;{vis_hi}"
-            # Keep rocks slightly smaller on far side via animated scale? Keep clean crisp uniform scale
             return (
                 f'<g opacity="0">'
                 f'<animate attributeName="opacity" values="{op_vals}" '
@@ -296,17 +363,14 @@ def planet_artwork(theme_name):
                 f'<g>'
                 f'<animateTransform attributeName="transform" type="rotate" '
                 f'from="0" to="{spin_dir}" dur="{spin_dur:.2f}s" begin="{spin_begin:.2f}s" repeatCount="indefinite"/>'
-                f'<use href="#{rid}"/>'
+                f'<use href="#{sid}"/>'
                 f'</g></g></g>'
             )
 
-        back_rocks.append(make_instance(False))
-        front_rocks.append(make_instance(True))
+        back_stones.append(make_stone(False))
+        front_stones.append(make_stone(True))
 
-    aura_col = "#36d7c4" if theme_name == "dark" else "#2f55ff"
-    aura_op = "0.22" if theme_name == "dark" else "0.09"
-    tilt_deg = -21
-    tilt_transform = f"translate({cx:.1f} {cy + 6:.1f}) rotate({tilt_deg})"
+    tilt_transform = f"translate({cx:.1f} {cy + 6:.1f}) rotate(-21)"
 
     return f"""
 <defs>
@@ -315,18 +379,24 @@ def planet_artwork(theme_name):
     <stop offset="55%" stop-color="{t['tech']}" stop-opacity="0.06"/>
     <stop offset="100%" stop-color="{aura_col}" stop-opacity="0"/>
   </radialGradient>
-  {''.join(rock_defs)}
+  <radialGradient id="belt_glow_{theme_name}" cx="50%" cy="50%" r="50%">
+    <stop offset="42%" stop-color="{belt_col}" stop-opacity="0"/>
+    <stop offset="68%" stop-color="{belt_col}" stop-opacity="{belt_op}"/>
+    <stop offset="88%" stop-color="{belt_col}" stop-opacity="0.03"/>
+    <stop offset="100%" stop-color="{belt_col}" stop-opacity="0"/>
+  </radialGradient>
+  {''.join(stone_defs)}
   {''.join(orbit_defs)}
 </defs>
 <g class="f" {d(0.2)}>
   <ellipse class="au" cx="{cx - 10:.1f}" cy="{cy - 4:.1f}" rx="172" ry="134" fill="url(#planet_aura_{theme_name})"/>
-  <image href="data:image/png;base64,{dust_b64}" x="{px}" y="{py}" width="{pw}" height="{ph}" preserveAspectRatio="xMidYMid meet" opacity="0.88"/>
   <g transform="{tilt_transform}">
-    {''.join(back_rocks)}
+    <ellipse cx="0" cy="0" rx="200" ry="66" fill="url(#belt_glow_{theme_name})"/>
+    {''.join(back_stones)}
   </g>
   <image href="data:image/png;base64,{sphere_b64}" x="{sx:.1f}" y="{sy:.1f}" width="{sw:.1f}" height="{sw:.1f}" preserveAspectRatio="xMidYMid meet"/>
   <g transform="{tilt_transform}">
-    {''.join(front_rocks)}
+    {''.join(front_stones)}
   </g>
 </g>
 """
