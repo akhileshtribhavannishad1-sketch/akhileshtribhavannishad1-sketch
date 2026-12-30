@@ -20,9 +20,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
 DATA = os.path.join(ROOT, "data", "contributions.json")
 REPOS_DATA = os.path.join(ROOT, "data", "repos.json")
+ASSETS = os.path.join(ROOT, "assets")
 OUT = os.path.join(ROOT, "cards")
 FONTS = os.path.join(ROOT, "fonts")
-PORTRAIT = os.path.join(ROOT, "akhilesh-ascii.svg")
 
 # ---- THEME PALETTES ---------------------------------------------------------
 THEMES = {
@@ -98,13 +98,19 @@ BASE_CSS = """
 @keyframes roll{from{transform:translateY(52px)}to{transform:none}}
 @keyframes sheen{0%{transform:translateX(-260px) skewX(-20deg)}22%,100%{transform:translateX(420px) skewX(-20deg)}}
 @keyframes ring{0%{opacity:.7;transform:scale(.2)}100%{opacity:0;transform:scale(2.4)}}
+@keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
+@keyframes twinkle{0%,100%{opacity:.18;transform:scale(.75)}50%{opacity:1;transform:scale(1.25)}}
+@keyframes aura{0%,100%{opacity:.42}50%{opacity:.72}}
+.fl{transform-box:fill-box;animation:float 7s ease-in-out infinite}
+.tw{transform-box:fill-box;transform-origin:center;animation:twinkle 3.2s ease-in-out infinite}
+.au{animation:aura 6s ease-in-out infinite}
 .ti{opacity:0;transform-box:fill-box;transform-origin:50% 60%;animation:tilein 1.0s cubic-bezier(.2,.8,.2,1) both}
 .sl{opacity:0;transform-box:fill-box;animation:slidein .6s cubic-bezier(.2,.7,.2,1) both}
 .ai{opacity:0;transform-box:fill-box;animation:arrowin .7s cubic-bezier(.2,.7,.2,1) both}
 .ro{transform-box:fill-box;animation:roll .8s cubic-bezier(.15,.8,.2,1) both}
 .sh{animation:sheen 5s ease-in-out infinite}
 .rg{opacity:0;transform-box:fill-box;transform-origin:center;animation:ring 1s ease-out both}
-@media (prefers-reduced-motion: reduce){.r,.f,.g,.p,.live,.n,.nu,.ti,.sl,.ai,.ro,.rg{animation:none!important;opacity:1!important;transform:none!important}.sh,.rg{display:none}}
+@media (prefers-reduced-motion: reduce){.r,.f,.g,.p,.live,.n,.nu,.ti,.sl,.ai,.ro,.rg,.fl,.tw,.au{animation:none!important;opacity:1!important;transform:none!important}.sh,.rg{display:none}}
 """
 
 
@@ -193,28 +199,94 @@ def card_border(w, h, t, theme_name):
 
 
 # ---- 1 · Hero Card ----------------------------------------------------------
+def planet_artwork(theme_name):
+    t = THEMES[theme_name]
+    img_path = os.path.join(ASSETS, f"planet-{theme_name}.png")
+    if not os.path.exists(img_path):
+        return ""
+    b64 = base64.b64encode(open(img_path, "rb").read()).decode()
+    pw, ph = 394, 254
+    px, py = 468, 92
+    cx, cy = px + pw * 0.49, py + ph * 0.50
+    accent = "#80f3e2" if theme_name == "dark" else "#2f55ff"
+    accent2 = t["tech"]
+    star_col = "#e6fffb" if theme_name == "dark" else "#1f3d99"
+    aura_col = "#36d7c4" if theme_name == "dark" else "#2f55ff"
+    aura_op = "0.24" if theme_name == "dark" else "0.10"
+    orbit_op = "0.26" if theme_name == "dark" else "0.20"
+
+    # Elliptical orbit paths tilted to match the asteroid ring angle (~ -21 deg)
+    def ellipse_path(rx, ry):
+        return f"M {-rx:.1f},0 A {rx:.1f},{ry:.1f} 0 1,0 {rx:.1f},0 A {rx:.1f},{ry:.1f} 0 1,0 {-rx:.1f},0"
+
+    # Twinkling stars & dust specks around the planet field
+    stars = [
+        (492, 92, 1.3, 0.0, 2.8),
+        (542, 64, 1.8, 0.7, 3.4),
+        (615, 54, 1.2, 1.4, 2.6),
+        (738, 62, 1.6, 0.4, 3.1),
+        (812, 86, 2.0, 1.1, 3.8),
+        (842, 146, 1.3, 1.8, 2.9),
+        (834, 268, 1.6, 0.9, 3.3),
+        (772, 326, 1.2, 2.0, 2.7),
+        (686, 362, 1.8, 0.3, 3.6),
+        (586, 358, 1.4, 1.5, 3.0),
+        (518, 316, 1.7, 0.6, 3.5),
+        (484, 232, 1.2, 2.2, 2.8),
+        (790, 122, 1.1, 1.2, 2.4),
+        (556, 128, 1.2, 1.9, 3.2),
+    ]
+    star_svg = "".join(
+        f'<circle class="tw" cx="{sx}" cy="{sy}" r="{sr}" fill="{star_col}" '
+        f'style="animation-delay:{sd:.1f}s;animation-duration:{sdur:.1f}s"/>'
+        for sx, sy, sr, sd, sdur in stars
+    )
+
+    orbit_outer = f"orbit_out_{theme_name}"
+    orbit_inner = f"orbit_in_{theme_name}"
+
+    return f"""
+<defs>
+  <radialGradient id="planet_aura_{theme_name}" cx="50%" cy="50%" r="50%">
+    <stop offset="0%" stop-color="{aura_col}" stop-opacity="{aura_op}"/>
+    <stop offset="55%" stop-color="{accent2}" stop-opacity="0.08"/>
+    <stop offset="100%" stop-color="{aura_col}" stop-opacity="0"/>
+  </radialGradient>
+  <path id="{orbit_outer}" d="{ellipse_path(184, 60)}"/>
+  <path id="{orbit_inner}" d="{ellipse_path(154, 48)}"/>
+</defs>
+<g class="f" {d(0.25)}>
+  <ellipse class="au" cx="{cx - 10:.1f}" cy="{cy - 4:.1f}" rx="170" ry="132" fill="url(#planet_aura_{theme_name})"/>
+  {star_svg}
+  <g class="fl">
+    <image href="data:image/png;base64,{b64}" x="{px}" y="{py}" width="{pw}" height="{ph}" preserveAspectRatio="xMidYMid meet"/>
+    <g transform="translate({cx:.1f} {cy + 4:.1f}) rotate(-21)">
+      <use href="#{orbit_outer}" fill="none" stroke="{accent}" stroke-opacity="{orbit_op}" stroke-width="0.9" stroke-dasharray="3 6"/>
+      <use href="#{orbit_inner}" fill="none" stroke="{accent2}" stroke-opacity="{orbit_op}" stroke-width="0.7" stroke-dasharray="2 8"/>
+      <circle r="3.4" fill="{accent}">
+        <animateMotion dur="13s" repeatCount="indefinite" rotate="auto"><mpath href="#{orbit_outer}"/></animateMotion>
+      </circle>
+      <circle r="1.9" fill="{star_col}" opacity="0.85">
+        <animateMotion dur="13s" begin="-4.5s" repeatCount="indefinite"><mpath href="#{orbit_outer}"/></animateMotion>
+      </circle>
+      <circle r="2.6" fill="{accent2}">
+        <animateMotion dur="19s" begin="-7s" repeatCount="indefinite"><mpath href="#{orbit_inner}"/></animateMotion>
+      </circle>
+      <circle r="2.1" fill="{accent}" opacity="0.8">
+        <animateMotion dur="10.5s" begin="-2.2s" repeatCount="indefinite"><mpath href="#{orbit_inner}"/></animateMotion>
+      </circle>
+    </g>
+  </g>
+</g>
+"""
+
+
 def hero(theme_name):
     t = THEMES[theme_name]
     h = 432
-    portrait_svg = ""
-    if os.path.exists(PORTRAIT):
-        src = open(PORTRAIT, encoding="utf-8").read()
-        rows = re.findall(r'<text xml:space="preserve"[^>]*\by="([\d.]+)"[^>]*>(.*?)</text>', src, re.S)
-        portrait = []
-        for i, (y, txt) in enumerate(rows):
-            portrait.append(
-                f'<text class="f" style="animation-delay:{0.18 + i * 0.014:.3f}s;animation-duration:.35s" '
-                f'xml:space="preserve" x="20" y="{y}" fill="{t["ink"]}" font-size="11.5" '
-                f'textLength="800" lengthAdjust="spacing">{txt}</text>'
-            )
-        s = 0.39
-        portrait_svg = f"""
-<g transform="translate(524 58) scale({s}) translate(-20 -37)" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" opacity="0.92">
-  {''.join(portrait)}
-</g>
-"""
     body = f"""
 <defs>
+  <clipPath id="hero_clip_{theme_name}"><rect width="{W}" height="{h}" rx="14"/></clipPath>
   <linearGradient id="shine_{theme_name}" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="600" y2="0">
     <stop offset="0" stop-color="{t['ink']}"/><stop offset=".42" stop-color="{t['ink']}"/>
     <stop offset=".5" stop-color="{t['tech']}"/><stop offset=".58" stop-color="{t['ink']}"/>
@@ -224,21 +296,23 @@ def hero(theme_name):
   </linearGradient>
 </defs>
 <rect width="{W}" height="{h}" rx="14" fill="{t['bg']}"/>
+<g clip-path="url(#hero_clip_{theme_name})">
+  {planet_artwork(theme_name)}
+  <g class="f" {d(0)}>
+    <rect class="live" x="48" y="49" width="8" height="8" rx="2" fill="{t['tech']}"/>
+    <text x="66" y="57" font-family="{MONO}" font-size="11.5" letter-spacing="0.9" fill="{t['muted']}">B.TECH CSE (AI/ML) &#8226; ADYPU &#215; NIAT &apos;30</text>
+  </g>
+  <text class="r" {d(0.15)} x="44" y="182" font-family="{SERIF}" font-weight="300" font-size="108" letter-spacing="-2.5" fill="{t['ink']}">Akhilesh</text>
+  <text class="r" {d(0.30)} x="44" y="280" font-family="{SERIF}" font-weight="600" font-style="italic" font-size="108" letter-spacing="-2.5" fill="url(#shine_{theme_name})">Nishad</text>
+  <g class="r" {d(0.55)}>
+    {text_lines(48, 330, ["Full-stack & AI/ML developer building web apps,", "n8n workflows, and open-source PRs for GSoC 2027."], 26, f'font-family="{SANS}" font-weight="400" font-size="17" fill="{t["ink_soft"]}"')}
+  </g>
+  <g class="f" {d(0.8)}>
+    <text x="48" y="396" font-family="{MONO}" font-size="12.5" fill="{t['ink']}">akhilesh-nishad-portfolio.vercel.app</text>
+    <text class="nu" x="338" y="396" font-family="{MONO}" font-size="13" fill="{t['tech']}">&#8599;</text>
+  </g>
+</g>
 {card_border(W, h, t, theme_name)}
-<g class="f" {d(0)}>
-  <rect class="live" x="48" y="49" width="8" height="8" rx="2" fill="{t['tech']}"/>
-  <text x="66" y="57" font-family="{MONO}" font-size="11.5" letter-spacing="0.9" fill="{t['muted']}">B.TECH CSE (AI/ML) &#8226; ADYPU &#215; NIAT &apos;30</text>
-</g>
-<text class="r" {d(0.15)} x="44" y="182" font-family="{SERIF}" font-weight="300" font-size="108" letter-spacing="-2.5" fill="{t['ink']}">Akhilesh</text>
-<text class="r" {d(0.30)} x="44" y="280" font-family="{SERIF}" font-weight="600" font-style="italic" font-size="108" letter-spacing="-2.5" fill="url(#shine_{theme_name})">Nishad</text>
-<g class="r" {d(0.55)}>
-  {text_lines(48, 330, ["Full-stack & AI/ML developer building web apps,", "n8n workflows, and open-source PRs for GSoC 2027."], 26, f'font-family="{SANS}" font-weight="400" font-size="17" fill="{t["ink_soft"]}"')}
-</g>
-<g class="f" {d(0.8)}>
-  <text x="48" y="396" font-family="{MONO}" font-size="12.5" fill="{t['ink']}">akhilesh-nishad-portfolio.vercel.app</text>
-  <text class="nu" x="338" y="396" font-family="{MONO}" font-size="13" fill="{t['tech']}">&#8599;</text>
-</g>
-{portrait_svg}
 """
     write(f"hero-{theme_name}.svg", svg(W, h, body, ["serif", "serif-i", "sans", "mono"],
           "Akhilesh Tribhavan Nishad. B.Tech CSE (Data Science & AI/ML), ADYPU x NIAT (Batch of 2030). Full-stack, AI/ML & Open Source."))
