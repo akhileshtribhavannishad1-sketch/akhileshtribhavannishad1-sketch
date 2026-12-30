@@ -1,0 +1,50 @@
+[
+  {
+    "full_name": "niat-web/QuizMaster",
+    "label": "QuizMaster",
+    "desc": "Collaborative open-source Python repository under niat-web.",
+    "lang": "Python",
+    "color_key": "tech",
+    "stars": 5
+  },
+  {
+    "full_name": "akhileshtribhavannishad1-sketch/obsidia",
+    "label": "obsidia",
+    "desc": "Handmade gothic fine jewelry — luxury fashion editorial & e-commerce.",
+    "lang": "TypeScript",
+    "color_key": "agent",
+    "stars": 2
+  },
+  {
+    "full_name": "akhileshtribhavannishad1-sketch/akhilesh-portfolio",
+    "label": "akhilesh-portfolio",
+    "desc": "Interactive 3D developer portfolio — Hacktoberfest 26 Winner.",
+    "lang": "JavaScript",
+    "color_key": "studio",
+    "stars": 2
+  },
+  {
+    "full_name": "akhileshtribhavannishad1-sketch/dev-hackton-focus-break",
+    "label": "dev-hackton-focus-break",
+    "desc": "Neon 3D browser game about focus and digital distractions.",
+    "lang": "JavaScript",
+    "color_key": "tech",
+    "stars": 1
+  },
+  {
+    "full_name": "akhileshtribhavannishad1-sketch/omnicast-tv",
+    "label": "omnicast-tv",
+    "desc": "Pinned web project under akhileshtribhavannishad1-sketch.",
+    "lang": "HTML",
+    "color_key": "studio",
+    "stars": 2
+  },
+  {
+    "full_name": "fossasia/member",
+    "label": "fossasia/member",
+    "desc": "FOSSASIA GitHub organization membership & community hub.",
+    "lang": "Community",
+    "color_key": "oss",
+    "stars": 1557
+  }
+]

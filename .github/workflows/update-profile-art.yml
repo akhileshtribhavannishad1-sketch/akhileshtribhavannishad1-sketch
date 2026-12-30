@@ -1,0 +1,39 @@
+name: Update profile art
+
+# Refreshes the contribution heatmap, activity card, and repo cards automatically every 12 hours
+# from live GitHub data (plus on push to main and on manual workflow_dispatch).
+
+"on":
+  schedule:
+    - cron: "17 6,18 * * *"
+  workflow_dispatch: {}
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  cards:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Fetch live contribution & repo data
+        env:
+          GH_PROFILE_USER: akhileshtribhavannishad1-sketch
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python scripts/fetch_contributions.py
+
+      - name: Render dual-theme animated SVG cards
+        run: python scripts/render_readme_cards.py
+
+      - name: Commit updated art
+        uses: stefanzweifel/git-auto-commit-action@v5
+        with:
+          commit_message: "chore: refresh contribution graph & profile cards [skip ci]"
+          file_pattern: "data/*.json cards/*.svg"
