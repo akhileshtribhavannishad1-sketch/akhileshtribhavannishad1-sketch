@@ -200,82 +200,133 @@ def card_border(w, h, t, theme_name):
 
 # ---- 1 · Hero Card ----------------------------------------------------------
 def planet_artwork(theme_name):
+    import random
     t = THEMES[theme_name]
-    img_path = os.path.join(ASSETS, f"planet-{theme_name}.png")
-    if not os.path.exists(img_path):
+    sphere_path = os.path.join(ASSETS, f"sphere-{theme_name}.png")
+    dust_path = os.path.join(ASSETS, f"ring-dust-{theme_name}.png")
+    rocks_dir = os.path.join(ASSETS, "rocks")
+    if not (os.path.exists(sphere_path) and os.path.exists(dust_path) and os.path.isdir(rocks_dir)):
         return ""
-    b64 = base64.b64encode(open(img_path, "rb").read()).decode()
+
+    # Original 440x284 planet frame mapped onto Hero card right half
     pw, ph = 394, 254
     px, py = 468, 92
-    cx, cy = px + pw * 0.49, py + ph * 0.50
-    accent = "#80f3e2" if theme_name == "dark" else "#2f55ff"
-    accent2 = t["tech"]
-    star_col = "#e6fffb" if theme_name == "dark" else "#1f3d99"
+    sc = pw / 440.0
+    CX_SRC, CY_SRC, R_SRC, PAD = 195, 120, 81, 4
+    sx = px + (CX_SRC - R_SRC - PAD) * sc
+    sy = py + (CY_SRC - R_SRC - PAD) * sc
+    sw = (2 * R_SRC + 2 * PAD) * sc
+    cx = px + CX_SRC * sc
+    cy = py + CY_SRC * sc
+
+    sphere_b64 = base64.b64encode(open(sphere_path, "rb").read()).decode()
+    dust_b64 = base64.b64encode(open(dust_path, "rb").read()).decode()
+
+    # Load all real extracted rock sprites ONCE into <defs> and instance via <use>
+    rock_defs = []
+    rock_meta = []
+    from PIL import Image as _PILImage
+    for idx in range(8):
+        rp = os.path.join(rocks_dir, f"rock-{idx}-{theme_name}.png")
+        if not os.path.exists(rp):
+            continue
+        with _PILImage.open(rp) as rim:
+            rw, rh = rim.size
+        rb64 = base64.b64encode(open(rp, "rb").read()).decode()
+        rid = f"rk_{idx}_{theme_name}"
+        rock_defs.append(
+            f'<image id="{rid}" href="data:image/png;base64,{rb64}" '
+            f'x="{-rw / 2:.1f}" y="{-rh / 2:.1f}" width="{rw}" height="{rh}"/>'
+        )
+        rock_meta.append((rid, rw, rh))
+
+    # Deterministic orbit tracks & real tumbling rock placements (no fake dots, no dashed rings!)
+    rng = random.Random(2027)
+    orbit_defs = []
+    back_rocks = []
+    front_rocks = []
+
+    # Create 30 real rock chunks across varied elliptical belts (Keplerian speed: inner faster)
+    # Path starts at (-rx, 0): 0..0.5 = TOP/BACK behind sphere, 0.5..1.0 = BOTTOM/FRONT across sphere
+    n_rocks = 30
+    for i in range(n_rocks):
+        band = i % 3
+        if band == 0:  # inner dense fast belt
+            rx = rng.uniform(106, 132)
+            ry = rx * rng.uniform(0.30, 0.34)
+            dur = rng.uniform(14.0, 18.5)
+            scale = rng.uniform(0.28, 0.52)
+        elif band == 1:  # main mid belt with hero boulders
+            rx = rng.uniform(133, 166)
+            ry = rx * rng.uniform(0.30, 0.34)
+            dur = rng.uniform(20.0, 27.0)
+            scale = rng.uniform(0.36, 0.80)
+        else:  # outer slow scattered rocks
+            rx = rng.uniform(167, 194)
+            ry = rx * rng.uniform(0.29, 0.33)
+            dur = rng.uniform(28.0, 38.0)
+            scale = rng.uniform(0.26, 0.62)
+
+        pid = f"rp_{i}_{theme_name}"
+        orbit_defs.append(
+            f'<path id="{pid}" d="M {-rx:.1f},0 A {rx:.1f},{ry:.1f} 0 0,1 {rx:.1f},0 A {rx:.1f},{ry:.1f} 0 0,1 {-rx:.1f},0"/>'
+        )
+        rid, _, _ = rock_meta[i % len(rock_meta)]
+        # Evenly spread phases around the full 360-degree belt on frame 0
+        phase = ((i / n_rocks) + rng.uniform(-0.015, 0.015)) % 1.0
+        begin = -phase * dur
+        spin_dur = rng.uniform(9.0, 22.0)
+        spin_dir = 360 if (i % 2 == 0) else -360
+        spin_begin = -rng.uniform(0, spin_dur)
+
+        # Synchronized 3D occlusion swap: back visible on [0, 0.5), front visible on [0.5, 1.0)
+        def make_instance(is_front):
+            # Subtle depth fade: slightly dimmer behind the moon, full crisp brightness in front
+            vis_hi = "1" if is_front else "0.78"
+            op_vals = f"0;0;{vis_hi};{vis_hi};0" if is_front else f"{vis_hi};{vis_hi};0;0;{vis_hi}"
+            # Keep rocks slightly smaller on far side via animated scale? Keep clean crisp uniform scale
+            return (
+                f'<g opacity="0">'
+                f'<animate attributeName="opacity" values="{op_vals}" '
+                f'keyTimes="0;0.495;0.50;0.995;1" dur="{dur:.2f}s" begin="{begin:.2f}s" repeatCount="indefinite"/>'
+                f'<animateMotion dur="{dur:.2f}s" begin="{begin:.2f}s" repeatCount="indefinite">'
+                f'<mpath href="#{pid}"/>'
+                f'</animateMotion>'
+                f'<g transform="scale({scale:.2f})">'
+                f'<g>'
+                f'<animateTransform attributeName="transform" type="rotate" '
+                f'from="0" to="{spin_dir}" dur="{spin_dur:.2f}s" begin="{spin_begin:.2f}s" repeatCount="indefinite"/>'
+                f'<use href="#{rid}"/>'
+                f'</g></g></g>'
+            )
+
+        back_rocks.append(make_instance(False))
+        front_rocks.append(make_instance(True))
+
     aura_col = "#36d7c4" if theme_name == "dark" else "#2f55ff"
-    aura_op = "0.24" if theme_name == "dark" else "0.10"
-    orbit_op = "0.26" if theme_name == "dark" else "0.20"
-
-    # Elliptical orbit paths tilted to match the asteroid ring angle (~ -21 deg)
-    def ellipse_path(rx, ry):
-        return f"M {-rx:.1f},0 A {rx:.1f},{ry:.1f} 0 1,0 {rx:.1f},0 A {rx:.1f},{ry:.1f} 0 1,0 {-rx:.1f},0"
-
-    # Twinkling stars & dust specks around the planet field
-    stars = [
-        (492, 92, 1.3, 0.0, 2.8),
-        (542, 64, 1.8, 0.7, 3.4),
-        (615, 54, 1.2, 1.4, 2.6),
-        (738, 62, 1.6, 0.4, 3.1),
-        (812, 86, 2.0, 1.1, 3.8),
-        (842, 146, 1.3, 1.8, 2.9),
-        (834, 268, 1.6, 0.9, 3.3),
-        (772, 326, 1.2, 2.0, 2.7),
-        (686, 362, 1.8, 0.3, 3.6),
-        (586, 358, 1.4, 1.5, 3.0),
-        (518, 316, 1.7, 0.6, 3.5),
-        (484, 232, 1.2, 2.2, 2.8),
-        (790, 122, 1.1, 1.2, 2.4),
-        (556, 128, 1.2, 1.9, 3.2),
-    ]
-    star_svg = "".join(
-        f'<circle class="tw" cx="{sx}" cy="{sy}" r="{sr}" fill="{star_col}" '
-        f'style="animation-delay:{sd:.1f}s;animation-duration:{sdur:.1f}s"/>'
-        for sx, sy, sr, sd, sdur in stars
-    )
-
-    orbit_outer = f"orbit_out_{theme_name}"
-    orbit_inner = f"orbit_in_{theme_name}"
+    aura_op = "0.22" if theme_name == "dark" else "0.09"
+    tilt_deg = -21
+    tilt_transform = f"translate({cx:.1f} {cy + 6:.1f}) rotate({tilt_deg})"
 
     return f"""
 <defs>
   <radialGradient id="planet_aura_{theme_name}" cx="50%" cy="50%" r="50%">
     <stop offset="0%" stop-color="{aura_col}" stop-opacity="{aura_op}"/>
-    <stop offset="55%" stop-color="{accent2}" stop-opacity="0.08"/>
+    <stop offset="55%" stop-color="{t['tech']}" stop-opacity="0.06"/>
     <stop offset="100%" stop-color="{aura_col}" stop-opacity="0"/>
   </radialGradient>
-  <path id="{orbit_outer}" d="{ellipse_path(184, 60)}"/>
-  <path id="{orbit_inner}" d="{ellipse_path(154, 48)}"/>
+  {''.join(rock_defs)}
+  {''.join(orbit_defs)}
 </defs>
-<g class="f" {d(0.25)}>
-  <ellipse class="au" cx="{cx - 10:.1f}" cy="{cy - 4:.1f}" rx="170" ry="132" fill="url(#planet_aura_{theme_name})"/>
-  {star_svg}
-  <g class="fl">
-    <image href="data:image/png;base64,{b64}" x="{px}" y="{py}" width="{pw}" height="{ph}" preserveAspectRatio="xMidYMid meet"/>
-    <g transform="translate({cx:.1f} {cy + 4:.1f}) rotate(-21)">
-      <use href="#{orbit_outer}" fill="none" stroke="{accent}" stroke-opacity="{orbit_op}" stroke-width="0.9" stroke-dasharray="3 6"/>
-      <use href="#{orbit_inner}" fill="none" stroke="{accent2}" stroke-opacity="{orbit_op}" stroke-width="0.7" stroke-dasharray="2 8"/>
-      <circle r="3.4" fill="{accent}">
-        <animateMotion dur="13s" repeatCount="indefinite" rotate="auto"><mpath href="#{orbit_outer}"/></animateMotion>
-      </circle>
-      <circle r="1.9" fill="{star_col}" opacity="0.85">
-        <animateMotion dur="13s" begin="-4.5s" repeatCount="indefinite"><mpath href="#{orbit_outer}"/></animateMotion>
-      </circle>
-      <circle r="2.6" fill="{accent2}">
-        <animateMotion dur="19s" begin="-7s" repeatCount="indefinite"><mpath href="#{orbit_inner}"/></animateMotion>
-      </circle>
-      <circle r="2.1" fill="{accent}" opacity="0.8">
-        <animateMotion dur="10.5s" begin="-2.2s" repeatCount="indefinite"><mpath href="#{orbit_inner}"/></animateMotion>
-      </circle>
-    </g>
+<g class="f" {d(0.2)}>
+  <ellipse class="au" cx="{cx - 10:.1f}" cy="{cy - 4:.1f}" rx="172" ry="134" fill="url(#planet_aura_{theme_name})"/>
+  <image href="data:image/png;base64,{dust_b64}" x="{px}" y="{py}" width="{pw}" height="{ph}" preserveAspectRatio="xMidYMid meet" opacity="0.88"/>
+  <g transform="{tilt_transform}">
+    {''.join(back_rocks)}
+  </g>
+  <image href="data:image/png;base64,{sphere_b64}" x="{sx:.1f}" y="{sy:.1f}" width="{sw:.1f}" height="{sw:.1f}" preserveAspectRatio="xMidYMid meet"/>
+  <g transform="{tilt_transform}">
+    {''.join(front_rocks)}
   </g>
 </g>
 """
